@@ -1,0 +1,1145 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <title>FetchX — Decrypt the Matrix</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg: #0a0a0a;
+      --green: #00ff88;
+      --purple: #bf5fff;
+      --green-dim: #00cc6a;
+      --glow: 0 0 8px rgba(0, 255, 136, 0.6), 0 0 20px rgba(0, 255, 136, 0.2);
+      --glow-strong: 0 0 10px rgba(0, 255, 136, 0.9), 0 0 30px rgba(0, 255, 136, 0.4), 0 0 60px rgba(0, 255, 136, 0.15);
+    }
+
+    html, body {
+      height: 100%;
+      overflow: hidden;
+      background: var(--bg);
+      color: var(--green);
+      font-family: 'Share Tech Mono', monospace;
+      text-shadow: var(--glow);
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+    }
+
+    /* CRT scanlines */
+    body::after {
+      content: '';
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 9999;
+      background: repeating-linear-gradient(
+        0deg,
+        transparent,
+        transparent 2px,
+        rgba(0, 0, 0, 0.15) 2px,
+        rgba(0, 0, 0, 0.15) 4px
+      );
+    }
+
+    #app {
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      position: relative;
+    }
+
+    /* ── HUD ── */
+    #hud {
+      display: none;
+      justify-content: space-between;
+      align-items: center;
+      padding: 12px 20px;
+      border-bottom: 1px solid rgba(0, 255, 136, 0.3);
+      font-size: 0.85rem;
+      letter-spacing: 0.1em;
+      flex-shrink: 0;
+    }
+    #hud.visible { display: flex; }
+    .hud-label { opacity: 0.6; font-size: 0.7rem; }
+    .hud-value { font-size: 1.1rem; }
+    #lives-display { color: var(--green); letter-spacing: 0.2em; }
+    #lives-display .lost { opacity: 0.15; }
+
+    /* ── Screens ── */
+    .screen {
+      flex: 1;
+      display: none;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      overflow-y: auto;
+      position: relative;
+    }
+    .screen.active { display: flex; }
+
+    /* ── START SCREEN ── */
+    #start-screen { text-align: center; gap: 24px; }
+
+    .glitch-title {
+      font-size: clamp(3rem, 12vw, 7rem);
+      font-weight: bold;
+      letter-spacing: 0.15em;
+      position: relative;
+      text-shadow: var(--glow-strong);
+      animation: titlePulse 3s ease-in-out infinite;
+    }
+    .glitch-title::before,
+    .glitch-title::after {
+      content: 'FetchX';
+      position: absolute;
+      inset: 0;
+    }
+    .glitch-title::before {
+      color: var(--purple);
+      animation: glitchTop 2.5s infinite;
+      clip-path: polygon(0 0, 100% 0, 100% 35%, 0 35%);
+    }
+    .glitch-title::after {
+      color: #ff0055;
+      animation: glitchBot 2.5s infinite;
+      clip-path: polygon(0 65%, 100% 65%, 100% 100%, 0 100%);
+    }
+
+    @keyframes titlePulse {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.85; }
+    }
+    @keyframes glitchTop {
+      0%, 90%, 100% { transform: translate(0); }
+      92% { transform: translate(-4px, -2px) skewX(5deg); }
+      94% { transform: translate(4px, 1px) skewX(-3deg); }
+      96% { transform: translate(-2px, 2px); }
+    }
+    @keyframes glitchBot {
+      0%, 88%, 100% { transform: translate(0); }
+      90% { transform: translate(3px, 2px) skewX(-4deg); }
+      93% { transform: translate(-3px, -1px) skewX(3deg); }
+      95% { transform: translate(2px, -2px); }
+    }
+
+    .tagline {
+      font-size: clamp(0.75rem, 3vw, 1rem);
+      letter-spacing: 0.3em;
+      opacity: 0.7;
+      text-transform: lowercase;
+    }
+
+    .btn {
+      background: transparent;
+      border: 1px solid var(--green);
+      color: var(--green);
+      font-family: 'Share Tech Mono', monospace;
+      font-size: 0.9rem;
+      letter-spacing: 0.2em;
+      padding: 14px 36px;
+      cursor: pointer;
+      text-shadow: var(--glow);
+      box-shadow: 0 0 15px rgba(0, 255, 136, 0.15), inset 0 0 15px rgba(0, 255, 136, 0.05);
+      transition: background 0.2s, box-shadow 0.2s, transform 0.1s;
+      text-transform: uppercase;
+    }
+    .btn:hover {
+      background: rgba(0, 255, 136, 0.08);
+      box-shadow: 0 0 25px rgba(0, 255, 136, 0.35), inset 0 0 20px rgba(0, 255, 136, 0.1);
+    }
+    .btn:active { transform: scale(0.97); }
+    .btn-purple {
+      border-color: var(--purple);
+      color: var(--purple);
+      text-shadow: 0 0 8px rgba(191, 95, 255, 0.6);
+      box-shadow: 0 0 15px rgba(191, 95, 255, 0.15);
+    }
+    .btn-purple:hover {
+      background: rgba(191, 95, 255, 0.08);
+      box-shadow: 0 0 25px rgba(191, 95, 255, 0.35);
+    }
+
+    .start-hint {
+      font-size: 0.65rem;
+      opacity: 0.4;
+      letter-spacing: 0.15em;
+      max-width: 320px;
+      line-height: 1.8;
+    }
+
+    /* ── GAME SCREEN ── */
+    #game-screen { gap: 16px; justify-content: flex-start; padding-top: 24px; }
+
+    .challenge-header {
+      text-align: center;
+      width: 100%;
+    }
+    .challenge-type {
+      font-size: 0.7rem;
+      letter-spacing: 0.25em;
+      opacity: 0.5;
+      margin-bottom: 6px;
+    }
+    .challenge-label {
+      font-size: clamp(0.85rem, 3vw, 1rem);
+      letter-spacing: 0.1em;
+    }
+
+    /* Timer bar */
+    #timer-bar-wrap {
+      width: 100%;
+      max-width: 500px;
+      height: 4px;
+      background: rgba(0, 255, 136, 0.1);
+      border: 1px solid rgba(0, 255, 136, 0.2);
+      margin-top: 8px;
+    }
+    #timer-bar {
+      height: 100%;
+      width: 100%;
+      background: var(--green);
+      box-shadow: 0 0 10px var(--green);
+      transition: width 0.05s linear;
+    }
+    #timer-bar.danger {
+      background: var(--purple);
+      box-shadow: 0 0 10px var(--purple);
+    }
+
+    #challenge-area {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      width: 100%;
+      max-width: 560px;
+      min-height: 220px;
+    }
+
+    /* TYPE IT */
+    .scrambled-word {
+      font-size: clamp(1.8rem, 7vw, 3rem);
+      letter-spacing: 0.3em;
+      margin-bottom: 20px;
+      color: var(--purple);
+      text-shadow: 0 0 10px rgba(191, 95, 255, 0.7);
+    }
+    #type-input {
+      background: transparent;
+      border: none;
+      border-bottom: 2px solid var(--green);
+      color: var(--green);
+      font-family: 'Share Tech Mono', monospace;
+      font-size: clamp(1.2rem, 5vw, 1.8rem);
+      letter-spacing: 0.2em;
+      text-align: center;
+      outline: none;
+      width: 100%;
+      max-width: 360px;
+      padding: 8px 0;
+      text-shadow: var(--glow);
+      caret-color: var(--green);
+    }
+
+    /* SIMON SAYS */
+    .simon-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 12px;
+      width: min(280px, 80vw);
+    }
+    .simon-btn {
+      aspect-ratio: 1;
+      border: 2px solid rgba(255,255,255,0.15);
+      border-radius: 4px;
+      cursor: pointer;
+      transition: filter 0.1s, transform 0.1s;
+    }
+    .simon-btn:active { transform: scale(0.95); }
+    .simon-btn.lit { filter: brightness(2.5); transform: scale(1.05); }
+    .simon-btn[data-color="0"] { background: #ff0055; }
+    .simon-btn[data-color="1"] { background: #00ff88; }
+    .simon-btn[data-color="2"] { background: #0088ff; }
+    .simon-btn[data-color="3"] { background: #ffcc00; }
+
+    /* MATH */
+    .math-question {
+      font-size: clamp(1.5rem, 6vw, 2.5rem);
+      margin-bottom: 24px;
+      letter-spacing: 0.1em;
+    }
+    .math-options {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      width: 100%;
+      max-width: 340px;
+    }
+    .math-btn {
+      background: rgba(0, 255, 136, 0.05);
+      border: 1px solid rgba(0, 255, 136, 0.4);
+      color: var(--green);
+      font-family: 'Share Tech Mono', monospace;
+      font-size: 1.1rem;
+      padding: 16px;
+      cursor: pointer;
+      text-shadow: var(--glow);
+      transition: background 0.15s;
+    }
+    .math-btn:hover { background: rgba(0, 255, 136, 0.12); }
+    .math-btn:active { transform: scale(0.97); }
+
+    /* PATTERN BREAK */
+    .pattern-row {
+      display: flex;
+      gap: clamp(8px, 3vw, 16px);
+      flex-wrap: wrap;
+      justify-content: center;
+    }
+    .pattern-symbol {
+      width: clamp(52px, 14vw, 72px);
+      height: clamp(52px, 14vw, 72px);
+      border: 1px solid rgba(0, 255, 136, 0.3);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: clamp(1.4rem, 5vw, 2rem);
+      cursor: pointer;
+      transition: background 0.15s, border-color 0.15s, transform 0.1s;
+      background: rgba(0, 255, 136, 0.03);
+    }
+    .pattern-symbol:hover {
+      border-color: var(--green);
+      background: rgba(0, 255, 136, 0.08);
+    }
+    .pattern-symbol:active { transform: scale(0.93); }
+
+    /* REFLEX TAP */
+    #reflex-arena {
+      width: 100%;
+      max-width: 500px;
+      height: 180px;
+      border: 1px dashed rgba(0, 255, 136, 0.2);
+      position: relative;
+      overflow: hidden;
+      background: rgba(0, 255, 136, 0.02);
+    }
+    #data-packet {
+      position: absolute;
+      width: 56px;
+      height: 56px;
+      background: var(--green);
+      box-shadow: 0 0 20px var(--green), 0 0 40px rgba(0, 255, 136, 0.3);
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 0.55rem;
+      letter-spacing: 0.05em;
+      color: var(--bg);
+      text-shadow: none;
+      border-radius: 2px;
+      animation: packetPulse 0.8s ease-in-out infinite;
+    }
+    @keyframes packetPulse {
+      0%, 100% { box-shadow: 0 0 20px var(--green); }
+      50% { box-shadow: 0 0 35px var(--green), 0 0 60px rgba(0,255,136,0.4); }
+    }
+
+    /* ── RESULT OVERLAY ── */
+    #result-overlay {
+      display: none;
+      position: fixed;
+      inset: 0;
+      z-index: 100;
+      background: rgba(10, 10, 10, 0.92);
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      text-align: center;
+    }
+    #result-overlay.visible { display: flex; }
+
+    .decrypted-label {
+      font-size: clamp(1.5rem, 6vw, 2.5rem);
+      letter-spacing: 0.3em;
+      color: var(--green);
+      text-shadow: var(--glow-strong);
+      margin-bottom: 8px;
+      animation: decryptFlash 0.6s ease;
+    }
+    @keyframes decryptFlash {
+      0% { opacity: 0; transform: scale(1.3); letter-spacing: 0.6em; }
+      100% { opacity: 1; transform: scale(1); letter-spacing: 0.3em; }
+    }
+
+    .packet-counter {
+      font-size: 0.7rem;
+      letter-spacing: 0.2em;
+      opacity: 0.5;
+      margin-bottom: 24px;
+    }
+
+    #fact-text {
+      font-size: clamp(0.85rem, 3.5vw, 1.1rem);
+      line-height: 1.8;
+      max-width: 560px;
+      letter-spacing: 0.05em;
+      min-height: 80px;
+      color: var(--green);
+    }
+    #fact-text .cursor-blink {
+      animation: blink 0.7s step-end infinite;
+    }
+    @keyframes blink { 50% { opacity: 0; } }
+
+    .continue-hint {
+      margin-top: 32px;
+      font-size: 0.65rem;
+      opacity: 0.4;
+      letter-spacing: 0.2em;
+      animation: blink 1.2s step-end infinite;
+    }
+
+    /* ── GLITCH EFFECT ── */
+    .glitching {
+      animation: screenGlitch 0.4s steps(3) !important;
+    }
+    @keyframes screenGlitch {
+      0%   { transform: translate(0); filter: hue-rotate(0deg); }
+      20%  { transform: translate(-6px, 3px) skewX(3deg); filter: hue-rotate(90deg); }
+      40%  { transform: translate(5px, -4px) skewX(-4deg); filter: hue-rotate(180deg); }
+      60%  { transform: translate(-3px, -2px) skewX(2deg); }
+      80%  { transform: translate(4px, 2px) skewX(-2deg); filter: hue-rotate(270deg); }
+      100% { transform: translate(0); filter: hue-rotate(0deg); }
+    }
+
+    .fail-flash {
+      animation: failFlash 0.5s ease !important;
+    }
+    @keyframes failFlash {
+      0%, 100% { background: var(--bg); }
+      25%, 75% { background: rgba(191, 95, 255, 0.15); }
+      50% { background: rgba(255, 0, 85, 0.1); }
+    }
+
+    /* ── GAME OVER ── */
+    #gameover-screen { text-align: center; gap: 20px; }
+
+    .connection-lost {
+      font-size: clamp(1.2rem, 5vw, 2rem);
+      letter-spacing: 0.25em;
+      color: var(--purple);
+      text-shadow: 0 0 10px rgba(191, 95, 255, 0.8);
+      animation: connectionFlicker 2s ease forwards;
+    }
+    @keyframes connectionFlicker {
+      0%   { opacity: 1; }
+      10%  { opacity: 0.2; }
+      15%  { opacity: 1; }
+      25%  { opacity: 0.1; }
+      30%  { opacity: 0.8; }
+      40%  { opacity: 0; }
+      45%  { opacity: 0.6; }
+      55%  { opacity: 0; }
+      65%  { opacity: 0.3; }
+      75%  { opacity: 0; }
+      100% { opacity: 0; }
+    }
+
+    .go-stats {
+      font-size: clamp(0.9rem, 3.5vw, 1.2rem);
+      letter-spacing: 0.1em;
+      line-height: 2;
+      opacity: 0;
+      animation: fadeInLate 2.5s ease forwards;
+    }
+    @keyframes fadeInLate {
+      0%, 70% { opacity: 0; }
+      100% { opacity: 1; }
+    }
+
+    .go-last-fact {
+      font-size: 0.8rem;
+      opacity: 0;
+      max-width: 480px;
+      line-height: 1.7;
+      animation: fadeInLate 3s ease forwards;
+      color: rgba(0, 255, 136, 0.7);
+    }
+
+    .go-buttons {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      align-items: center;
+      opacity: 0;
+      animation: fadeInLate 3.2s ease forwards;
+    }
+
+    #share-toast {
+      position: fixed;
+      bottom: 30px;
+      left: 50%;
+      transform: translateX(-50%) translateY(20px);
+      background: rgba(0, 255, 136, 0.1);
+      border: 1px solid var(--green);
+      padding: 10px 24px;
+      font-size: 0.75rem;
+      letter-spacing: 0.15em;
+      opacity: 0;
+      transition: opacity 0.3s, transform 0.3s;
+      z-index: 10000;
+      pointer-events: none;
+    }
+    #share-toast.show {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+
+    @media (max-width: 400px) {
+      .btn { padding: 12px 24px; font-size: 0.8rem; }
+      #hud { padding: 10px 14px; }
+    }
+  </style>
+</head>
+<body>
+  <div id="app">
+    <div id="hud">
+      <div>
+        <div class="hud-label">PACKETS</div>
+        <div class="hud-value" id="score-display">0</div>
+      </div>
+      <div style="text-align:center">
+        <div class="hud-label">DIFFICULTY</div>
+        <div class="hud-value" id="level-display">L1</div>
+      </div>
+      <div style="text-align:right">
+        <div class="hud-label">LIVES</div>
+        <div class="hud-value" id="lives-display">◈ ◈ ◈</div>
+      </div>
+    </div>
+
+    <!-- START -->
+    <div id="start-screen" class="screen active">
+      <div class="glitch-title">FetchX</div>
+      <div class="tagline">decrypt the matrix. earn the truth.</div>
+      <button class="btn" id="start-btn">INITIALIZE HEIST</button>
+      <p class="start-hint">5 challenge types · 3 lives · infinite forbidden knowledge awaits</p>
+    </div>
+
+    <!-- GAME -->
+    <div id="game-screen" class="screen">
+      <div class="challenge-header">
+        <div class="challenge-type" id="challenge-type-label">// CHALLENGE</div>
+        <div class="challenge-label" id="challenge-instruction">Awaiting packet...</div>
+        <div id="timer-bar-wrap"><div id="timer-bar"></div></div>
+      </div>
+      <div id="challenge-area"></div>
+    </div>
+
+    <!-- GAME OVER -->
+    <div id="gameover-screen" class="screen">
+      <div class="connection-lost" id="connection-lost-text">▮ CONNECTION LOST ▮</div>
+      <div class="go-stats" id="go-stats"></div>
+      <div class="go-last-fact" id="go-last-fact"></div>
+      <div class="go-buttons">
+        <button class="btn" id="retry-btn">RECONNECT</button>
+        <button class="btn btn-purple" id="share-btn">SHARE YOUR SCORE</button>
+      </div>
+    </div>
+
+    <!-- RESULT -->
+    <div id="result-overlay">
+      <div class="decrypted-label">▮ DECRYPTED ▮</div>
+      <div class="packet-counter" id="packet-counter">PACKET 1 OF ∞ DECRYPTED</div>
+      <div id="fact-text"></div>
+      <div class="continue-hint">[ TAP TO CONTINUE ]</div>
+    </div>
+  </div>
+
+  <div id="share-toast">COPIED TO CLIPBOARD</div>
+
+  <script>
+  (function () {
+    'use strict';
+
+    /* ── FACTS ── */
+    const FACTS = [
+      "The human eye can detect a single photon of light in complete darkness.",
+      "Oxford University is older than the Aztec Empire.",
+      "There are more possible iterations of a game of chess than atoms in the observable universe.",
+      "A day on Venus is longer than a year on Venus.",
+      "Cleopatra lived closer in time to the Moon landing than to the construction of the Great Pyramid.",
+      "Honey never spoils — 3,000-year-old honey found in Egyptian tombs was still edible.",
+      "A cloud can weigh over a million pounds.",
+      "Bananas are berries, but strawberries aren't.",
+      "There are more trees on Earth than stars in the Milky Way galaxy.",
+      "Octopuses have three hearts and blue blood.",
+      "The shortest war in history lasted 38 minutes (Britain vs. Zanzibar, 1896).",
+      "Your brain uses about 20% of your body's total energy despite being only 2% of your body weight.",
+      "A group of flamingos is called a 'flamboyance.'",
+      "The Eiffel Tower can grow up to 6 inches taller in summer due to thermal expansion.",
+      "Sharks existed before trees — they've been around for over 400 million years.",
+      "There are more ways to arrange a deck of 52 cards than seconds since the Big Bang.",
+      "The total length of your blood vessels, laid end to end, would circle Earth twice.",
+      "A single strand of spaghetti is called a 'spaghetto.'",
+      "Wombat poop is cube-shaped.",
+      "The Great Wall of China is NOT visible from space with the naked eye.",
+      "Hot water can freeze faster than cold water under certain conditions (the Mpemba effect).",
+      "The inventor of the Pringles can is buried in one.",
+      "A day on Mercury lasts about 59 Earth days.",
+      "There are more bacterial cells in your body than human cells.",
+      "The Amazon rainforest produces 20% of the world's oxygen.",
+      "A bolt of lightning is five times hotter than the surface of the Sun.",
+      "The word 'set' has the most definitions in the English dictionary (over 400).",
+      "Russia has a larger surface area than Pluto.",
+      "A shrimp's heart is in its head.",
+      "The human nose can detect over 1 trillion different scents.",
+      "Sloths can hold their breath longer than dolphins — up to 40 minutes.",
+      "The first computer programmer was Ada Lovelace, in the 1840s.",
+      "There are more atoms in a single glass of water than glasses of water in all the oceans.",
+      "A jiffy is an actual unit of time: 1/100th of a second.",
+      "The moon is slowly drifting away from Earth at about 3.8 cm per year.",
+      "Humans share 60% of their DNA with bananas.",
+      "The longest hiccuping spree lasted 68 years.",
+      "A single Google search uses about 1,000 computers in 0.2 seconds.",
+      "The total weight of ants on Earth once equaled the total weight of all humans.",
+      "Your stomach gets a completely new lining every 3-4 days to prevent it from digesting itself.",
+      "The universe's background radiation is the afterglow of the Big Bang — you can hear it as static on old TVs.",
+      "A teaspoon of a neutron star would weigh about 6 billion tons.",
+      "The average cloud contains enough water to fill 100 Olympic swimming pools.",
+      "Cows have best friends and get stressed when separated from them.",
+      "The first alarm clock could only ring at 4 AM.",
+      "There are more possible Sudoku grids than there are grains of sand on every beach on Earth.",
+      "The smell of rain has a name: petrichor.",
+      "A group of owls is called a parliament.",
+      "The human body emits a faint visible light — about 1,000 times dimmer than what the eye can see."
+    ];
+
+    const WORDS = [
+      'DECRYPT','MATRIX','PACKET','CIPHER','GLITCH','BREACH','UPLOAD','KERNEL',
+      'PHANTOM','NEURAL','BINARY','VECTOR','SHADOW','STEALTH','EXFIL','ROOT',
+      'DAEMON','SIGNAL','PAYLOAD','EXPLOIT','FIREWALL','OVERRIDE','SYNC','NULL'
+    ];
+
+    const SYMBOLS = ['◆','●','▲','■','★','♦','▼','◉'];
+    const SIMON_COLORS = 4;
+
+    /* ── STATE ── */
+    let score = 0, lives = 3, level = 1;
+    let timerId = null, timerStart = 0, timerDuration = 0;
+    let currentChallenge = null;
+    let lastFact = '';
+    let usedFacts = [];
+    let audioCtx = null;
+    let gameActive = false;
+    let awaitingContinue = false;
+
+    /* ── DOM ── */
+    const $ = id => document.getElementById(id);
+    const hud = $('hud');
+    const startScreen = $('start-screen');
+    const gameScreen = $('game-screen');
+    const gameoverScreen = $('gameover-screen');
+    const resultOverlay = $('result-overlay');
+    const challengeArea = $('challenge-area');
+    const timerBar = $('timer-bar');
+    const scoreDisplay = $('score-display');
+    const levelDisplay = $('level-display');
+    const livesDisplay = $('lives-display');
+    const challengeTypeLabel = $('challenge-type-label');
+    const challengeInstruction = $('challenge-instruction');
+    const factText = $('fact-text');
+    const packetCounter = $('packet-counter');
+    const app = $('app');
+
+    /* ── AUDIO ── */
+    function initAudio() {
+      if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      if (audioCtx.state === 'suspended') audioCtx.resume();
+    }
+
+    function playTone(freq, duration, type = 'square', vol = 0.08) {
+      if (!audioCtx) return;
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = type;
+      osc.frequency.value = freq;
+      gain.gain.setValueAtTime(vol, audioCtx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + duration);
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start();
+      osc.stop(audioCtx.currentTime + duration);
+    }
+
+    function sfxSuccess() {
+      playTone(880, 0.1, 'square', 0.06);
+      setTimeout(() => playTone(1320, 0.15, 'square', 0.06), 80);
+      setTimeout(() => playTone(1760, 0.2, 'sine', 0.05), 160);
+    }
+
+    function sfxFail() {
+      playTone(120, 0.3, 'sawtooth', 0.1);
+      setTimeout(() => playTone(80, 0.4, 'sawtooth', 0.08), 100);
+    }
+
+    function sfxClick() { playTone(600, 0.03, 'square', 0.03); }
+    function sfxGlitch() {
+      for (let i = 0; i < 5; i++) {
+        setTimeout(() => playTone(200 + Math.random() * 800, 0.04, 'sawtooth', 0.04), i * 30);
+      }
+    }
+    function sfxType() { playTone(400 + Math.random() * 200, 0.02, 'square', 0.02); }
+
+    /* ── UTILS ── */
+    function shuffle(arr) {
+      const a = [...arr];
+      for (let i = a.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [a[i], a[j]] = [a[j], a[i]];
+      }
+      return a;
+    }
+
+    function scrambleWord(word) {
+      const chars = word.split('');
+      let scrambled;
+      do {
+        scrambled = shuffle(chars).join('');
+      } while (scrambled === word && chars.length > 1);
+      return scrambled;
+    }
+
+    function getTimerDuration() {
+      return Math.max(4000, 12000 - (level - 1) * 800);
+    }
+
+    function getRandomFact() {
+      if (usedFacts.length >= FACTS.length) usedFacts = [];
+      let available = FACTS.filter((_, i) => !usedFacts.includes(i));
+      const idx = FACTS.indexOf(available[Math.floor(Math.random() * available.length)]);
+      usedFacts.push(idx);
+      return FACTS[idx];
+    }
+
+    function updateHUD() {
+      scoreDisplay.textContent = score;
+      levelDisplay.textContent = 'L' + level;
+      let livesHTML = '';
+      for (let i = 0; i < 3; i++) {
+        livesHTML += i < lives ? '◈ ' : '<span class="lost">◈ </span>';
+      }
+      livesDisplay.innerHTML = livesHTML.trim();
+    }
+
+    function showScreen(name) {
+      [startScreen, gameScreen, gameoverScreen].forEach(s => s.classList.remove('active'));
+      if (name === 'start') startScreen.classList.add('active');
+      if (name === 'game') gameScreen.classList.add('active');
+      if (name === 'gameover') gameoverScreen.classList.add('active');
+      hud.classList.toggle('visible', name === 'game');
+    }
+
+    function triggerGlitch(el) {
+      el.classList.remove('glitching');
+      void el.offsetWidth;
+      el.classList.add('glitching');
+      setTimeout(() => el.classList.remove('glitching'), 400);
+    }
+
+    /* ── TIMER ── */
+    function startTimer(onExpire) {
+      clearTimer();
+      timerDuration = getTimerDuration();
+      timerStart = performance.now();
+      timerBar.classList.remove('danger');
+      timerBar.style.width = '100%';
+
+      function tick() {
+        const elapsed = performance.now() - timerStart;
+        const remaining = Math.max(0, timerDuration - elapsed);
+        const pct = (remaining / timerDuration) * 100;
+        timerBar.style.width = pct + '%';
+        if (pct < 25) timerBar.classList.add('danger');
+        if (remaining <= 0) {
+          clearTimer();
+          onExpire();
+          return;
+        }
+        timerId = requestAnimationFrame(tick);
+      }
+      timerId = requestAnimationFrame(tick);
+    }
+
+    function clearTimer() {
+      if (timerId) { cancelAnimationFrame(timerId); timerId = null; }
+    }
+
+    function stopChallenge() {
+      clearTimer();
+      if (currentChallenge?.animId) cancelAnimationFrame(currentChallenge.animId);
+      gameActive = false;
+      currentChallenge = null;
+      challengeArea.innerHTML = '';
+    }
+
+    /* ── CHALLENGES ── */
+    const CHALLENGE_TYPES = ['type', 'simon', 'math', 'pattern', 'reflex'];
+
+    function startChallenge() {
+      if (!gameActive) return;
+      stopChallenge();
+      gameActive = true;
+      const type = CHALLENGE_TYPES[Math.floor(Math.random() * CHALLENGE_TYPES.length)];
+      currentChallenge = { type, resolved: false };
+
+      switch (type) {
+        case 'type': setupTypeChallenge(); break;
+        case 'simon': setupSimonChallenge(); break;
+        case 'math': setupMathChallenge(); break;
+        case 'pattern': setupPatternChallenge(); break;
+        case 'reflex': setupReflexChallenge(); break;
+      }
+    }
+
+    function resolveChallenge(success) {
+      if (!currentChallenge || currentChallenge.resolved) return;
+      currentChallenge.resolved = true;
+      clearTimer();
+      gameActive = false;
+
+      if (success) {
+        sfxSuccess();
+        triggerGlitch(app);
+        sfxGlitch();
+        score++;
+        if (score % 3 === 0) level++;
+        updateHUD();
+        showResult();
+      } else {
+        sfxFail();
+        app.classList.add('fail-flash');
+        setTimeout(() => app.classList.remove('fail-flash'), 500);
+        triggerGlitch(app);
+        lives--;
+        updateHUD();
+        if (lives <= 0) {
+          setTimeout(gameOver, 600);
+        } else {
+          setTimeout(startChallenge, 800);
+        }
+      }
+    }
+
+    /* TYPE IT */
+    function setupTypeChallenge() {
+      challengeTypeLabel.textContent = '// TYPE IT';
+      challengeInstruction.textContent = 'Type the scrambled word before timeout';
+      const word = WORDS[Math.floor(Math.random() * WORDS.length)];
+      currentChallenge.answer = word;
+
+      challengeArea.innerHTML = `
+        <div class="scrambled-word">${scrambleWord(word)}</div>
+        <input type="text" id="type-input" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="20">
+      `;
+      const input = $('type-input');
+      input.focus();
+
+      input.addEventListener('input', () => {
+        sfxType();
+        if (input.value.toUpperCase() === word) resolveChallenge(true);
+      });
+
+      startTimer(() => resolveChallenge(false));
+    }
+
+    /* SIMON SAYS */
+    function setupSimonChallenge() {
+      const seqLen = Math.min(4 + Math.floor(level / 2), 7);
+      challengeTypeLabel.textContent = '// CLICK THE SEQUENCE';
+      challengeInstruction.textContent = 'Watch the pattern, then repeat it';
+      currentChallenge.sequence = Array.from({ length: seqLen }, () => Math.floor(Math.random() * SIMON_COLORS));
+      currentChallenge.playerStep = 0;
+      currentChallenge.inputEnabled = false;
+
+      challengeArea.innerHTML = `<div class="simon-grid" id="simon-grid"></div>`;
+      const grid = $('simon-grid');
+      for (let i = 0; i < SIMON_COLORS; i++) {
+        const btn = document.createElement('div');
+        btn.className = 'simon-btn';
+        btn.dataset.color = i;
+        btn.addEventListener('click', () => onSimonClick(i, btn));
+        grid.appendChild(btn);
+      }
+
+      playSequence();
+    }
+
+    function flashSimon(idx) {
+      return new Promise(resolve => {
+        const btn = document.querySelector(`.simon-btn[data-color="${idx}"]`);
+        btn.classList.add('lit');
+        sfxClick();
+        setTimeout(() => { btn.classList.remove('lit'); resolve(); }, 400);
+      });
+    }
+
+    async function playSequence() {
+      currentChallenge.inputEnabled = false;
+      await delay(600);
+      for (const idx of currentChallenge.sequence) {
+        await flashSimon(idx);
+        await delay(200);
+      }
+      currentChallenge.inputEnabled = true;
+      currentChallenge.playerStep = 0;
+      startTimer(() => resolveChallenge(false));
+    }
+
+    function onSimonClick(idx, btn) {
+      if (!currentChallenge.inputEnabled || currentChallenge.resolved) return;
+      btn.classList.add('lit');
+      sfxClick();
+      setTimeout(() => btn.classList.remove('lit'), 200);
+
+      const expected = currentChallenge.sequence[currentChallenge.playerStep];
+      if (idx !== expected) {
+        resolveChallenge(false);
+        return;
+      }
+      currentChallenge.playerStep++;
+      if (currentChallenge.playerStep >= currentChallenge.sequence.length) {
+        resolveChallenge(true);
+      }
+    }
+
+    /* MATH */
+    function setupMathChallenge() {
+      challengeTypeLabel.textContent = '// MATH DECRYPT';
+      challengeInstruction.textContent = 'Solve the equation — fast';
+
+      const maxNum = 20 + level * 10;
+      const ops = level >= 3 ? ['+', '-', '×'] : ['+', '-'];
+      const op = ops[Math.floor(Math.random() * ops.length)];
+      let a, b, answer;
+
+      if (op === '+') {
+        a = Math.floor(Math.random() * maxNum) + 10;
+        b = Math.floor(Math.random() * maxNum) + 10;
+        answer = a + b;
+      } else if (op === '-') {
+        a = Math.floor(Math.random() * maxNum) + 20;
+        b = Math.floor(Math.random() * (a - 5)) + 5;
+        answer = a - b;
+      } else {
+        a = Math.floor(Math.random() * (8 + level)) + 3;
+        b = Math.floor(Math.random() * (8 + level)) + 3;
+        answer = a * b;
+      }
+
+      const wrong = new Set();
+      while (wrong.size < 3) {
+        const offset = (Math.floor(Math.random() * 20) + 1) * (Math.random() > 0.5 ? 1 : -1);
+        const w = answer + offset;
+        if (w !== answer && w >= 0) wrong.add(w);
+      }
+      const options = shuffle([answer, ...wrong]);
+
+      challengeArea.innerHTML = `
+        <div class="math-question">${a} ${op} ${b} = ?</div>
+        <div class="math-options" id="math-options"></div>
+      `;
+      const optsEl = $('math-options');
+      options.forEach(opt => {
+        const btn = document.createElement('button');
+        btn.className = 'math-btn';
+        btn.textContent = opt;
+        btn.addEventListener('click', () => {
+          sfxClick();
+          resolveChallenge(opt === answer);
+        });
+        optsEl.appendChild(btn);
+      });
+
+      startTimer(() => resolveChallenge(false));
+    }
+
+    /* PATTERN BREAK */
+    function setupPatternChallenge() {
+      challengeTypeLabel.textContent = '// PATTERN BREAK';
+      challengeInstruction.textContent = 'Find the impostor symbol';
+
+      const normal = SYMBOLS[Math.floor(Math.random() * SYMBOLS.length)];
+      let impostor;
+      do { impostor = SYMBOLS[Math.floor(Math.random() * SYMBOLS.length)]; } while (impostor === normal);
+
+      const count = 5 + Math.min(level, 4);
+      const impostorIdx = Math.floor(Math.random() * count);
+      currentChallenge.impostorIdx = impostorIdx;
+
+      challengeArea.innerHTML = `<div class="pattern-row" id="pattern-row"></div>`;
+      const row = $('pattern-row');
+      for (let i = 0; i < count; i++) {
+        const el = document.createElement('div');
+        el.className = 'pattern-symbol';
+        el.textContent = i === impostorIdx ? impostor : normal;
+        el.addEventListener('click', () => {
+          sfxClick();
+          resolveChallenge(i === impostorIdx);
+        });
+        row.appendChild(el);
+      }
+
+      startTimer(() => resolveChallenge(false));
+    }
+
+    /* REFLEX TAP */
+    function setupReflexChallenge() {
+      challengeTypeLabel.textContent = '// REFLEX TAP';
+      challengeInstruction.textContent = 'Intercept the data packet before it escapes';
+
+      challengeArea.innerHTML = `<div id="reflex-arena"><div id="data-packet">DATA</div></div>`;
+      const arena = $('reflex-arena');
+      const packet = $('data-packet');
+      const arenaRect = () => arena.getBoundingClientRect();
+      const pktSize = 56;
+
+      let x = 10, y = 10, vx = 2 + level * 0.3, vy = 1.5 + level * 0.2;
+      if (Math.random() > 0.5) vx = -vx;
+      if (Math.random() > 0.5) vy = -vy;
+
+      packet.style.left = x + 'px';
+      packet.style.top = y + 'px';
+
+      packet.addEventListener('click', (e) => {
+        e.stopPropagation();
+        sfxClick();
+        resolveChallenge(true);
+      });
+
+      currentChallenge.animId = null;
+      function animate() {
+        if (currentChallenge.resolved || currentChallenge.type !== 'reflex') return;
+        const rect = arenaRect();
+        const w = rect.width - pktSize;
+        const h = rect.height - pktSize;
+        x += vx;
+        y += vy;
+        if (x <= 0 || x >= w) { vx = -vx; x = Math.max(0, Math.min(x, w)); }
+        if (y <= 0 || y >= h) { vy = -vy; y = Math.max(0, Math.min(y, h)); }
+        packet.style.left = x + 'px';
+        packet.style.top = y + 'px';
+        currentChallenge.animId = requestAnimationFrame(animate);
+      }
+      currentChallenge.animId = requestAnimationFrame(animate);
+
+      const escapeTime = Math.max(2500, 5000 - level * 300);
+      startTimer(() => resolveChallenge(false));
+    }
+
+    function delay(ms) { return new Promise(r => setTimeout(r, ms)); }
+
+    /* ── RESULT ── */
+    function showResult() {
+      lastFact = getRandomFact();
+      packetCounter.textContent = `PACKET ${score} OF ∞ DECRYPTED`;
+      factText.innerHTML = '';
+      resultOverlay.classList.add('visible');
+      awaitingContinue = true;
+
+      const prefix = `FACT #${100 + score}: `;
+      let i = 0;
+      const full = prefix + lastFact;
+
+      function typeChar() {
+        if (i < full.length) {
+          factText.innerHTML = full.slice(0, i + 1) + '<span class="cursor-blink">▮</span>';
+          if (i % 3 === 0) sfxType();
+          i++;
+          setTimeout(typeChar, 18 + Math.random() * 12);
+        } else {
+          factText.innerHTML = full;
+        }
+      }
+      setTimeout(typeChar, 400);
+    }
+
+    function hideResult() {
+      resultOverlay.classList.remove('visible');
+      awaitingContinue = false;
+      startChallenge();
+    }
+
+    /* ── GAME FLOW ── */
+    function startGame() {
+      initAudio();
+      score = 0; lives = 3; level = 1;
+      usedFacts = [];
+      lastFact = '';
+      gameActive = true;
+      updateHUD();
+      showScreen('game');
+      startChallenge();
+    }
+
+    function gameOver() {
+      stopChallenge();
+      gameActive = false;
+      showScreen('gameover');
+      $('go-stats').innerHTML = `
+        PACKETS DECRYPTED: <span style="color:var(--green)">${score}</span><br>
+        MAX DIFFICULTY: L${level}<br>
+        STATUS: TERMINATED
+      `;
+      $('go-last-fact').textContent = lastFact
+        ? `Last transmission: "${lastFact}"`
+        : 'No data recovered.';
+    }
+
+    /* ── SHARE ── */
+    function getShareURL() {
+      return window.location.href.split('?')[0];
+    }
+
+    function shareScore() {
+      const url = getShareURL();
+      const text = `I decrypted ${score} packets on FetchX and learned that ${lastFact || 'the universe is stranger than fiction'}. Can you beat me? 🟢 ${url}`;
+      navigator.clipboard.writeText(text).then(() => {
+        const toast = $('share-toast');
+        toast.classList.add('show');
+        setTimeout(() => toast.classList.remove('show'), 2500);
+        sfxSuccess();
+      }).catch(() => {
+        prompt('Copy this:', text);
+      });
+    }
+
+    /* ── EVENTS ── */
+    $('start-btn').addEventListener('click', () => { initAudio(); sfxClick(); startGame(); });
+    $('retry-btn').addEventListener('click', () => { sfxClick(); startGame(); });
+    $('share-btn').addEventListener('click', () => { sfxClick(); shareScore(); });
+
+    resultOverlay.addEventListener('click', () => {
+      if (awaitingContinue) { sfxClick(); hideResult(); }
+    });
+
+    document.addEventListener('keydown', (e) => {
+      if (awaitingContinue && (e.key === 'Enter' || e.key === ' ')) {
+        e.preventDefault();
+        hideResult();
+      }
+    });
+  })();
+  </script>
+</body>
+</html>
